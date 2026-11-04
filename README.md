@@ -6,7 +6,7 @@
 
 | 能力 | 说明 |
 | --- | --- |
-| `{{{ @ seoMeta page site }}}` | 当前页面的完整 meta 块：description、canonical、OpenGraph（og:title/og:type/og:url/og:site_name/og:locale/og:image/article:published_time）、Twitter Card |
+| `{{{ @ seoMeta page site }}}` | 当前页面的完整 meta 块：description、canonical、OpenGraph（og:title/og:type/og:url/og:site_name/og:locale/og:image/article:published_time）、Twitter Card；`og:locale` 优先取文章 frontmatter 的 `lang`/`language`，并为其 `multi_language` 中的其他语言输出 `og:locale:alternate` |
 | `{{@ absoluteUrl path site }}` | origin + baseurl + path 的绝对 URL |
 | `sitemap.xml` | 首页、文章、页面、归档、标签页、分类页（由 `generateSitemap` 控制） |
 | `rss.xml` | 最近 20 篇文章的 RSS 2.0 feed（由 `generateRSS` 控制） |

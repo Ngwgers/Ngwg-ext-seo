@@ -131,10 +131,10 @@ function descriptionOf(page: SeoPage, site: SeoSite): string {
 
 /**
  * Full SEO meta block for the current page: description, canonical, OpenGraph, Twitter Card.
- * The template engine binds `this` to the page's root render context, which
- * carries the deployment language (`language`, lang_REGION form) — emitted as
- * `og:locale` (same lang_REGION spelling). Direct calls without `this` simply
- * omit the locale tag.
+ * `og:locale` prefers the page's own `lang`/`language` frontmatter (Astro
+ * Firefly's per-post language) and falls back to the deployment language the
+ * template engine injects into the root context (`this.language`, lang_REGION
+ * form). Direct calls without either simply omit the locale tag.
  */
 export function seoMeta(this: any, page: SeoPage, site: SeoSite): string {
   const title = pageTitle(page, site);
@@ -143,7 +143,7 @@ export function seoMeta(this: any, page: SeoPage, site: SeoSite): string {
   const isPost = page?.kind === "post";
   const ogType = isPost ? "article" : "website";
   const image = page?.meta?.cover ?? page?.meta?.image;
-  const locale = typeof this?.language === "string" && this.language ? this.language : undefined;
+  const locale = normalizeLangTag(page?.meta?.lang ?? page?.meta?.language ?? this?.language) || undefined;
 
   const tags: string[] = [
     `<meta name="description" content="${escapeHtml(description)}">`,
@@ -155,6 +155,13 @@ export function seoMeta(this: any, page: SeoPage, site: SeoSite): string {
     `<meta name="twitter:description" content="${escapeHtml(description)}">`,
   ];
   if (locale) tags.push(`<meta property="og:locale" content="${escapeHtml(locale)}">`);
+  const translations = page?.meta?.multi_language;
+  if (translations && typeof translations === "object" && !Array.isArray(translations)) {
+    for (const code of Object.keys(translations)) {
+      const alt = normalizeLangTag(code);
+      if (alt && alt !== locale) tags.push(`<meta property="og:locale:alternate" content="${escapeHtml(alt)}">`);
+    }
+  }
   if (originOf(site)) {
     tags.push(`<link rel="canonical" href="${escapeHtml(url)}">`);
     tags.push(`<meta property="og:url" content="${escapeHtml(url)}">`);
