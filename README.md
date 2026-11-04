@@ -10,6 +10,7 @@
 | `{{@ absoluteUrl path site }}` | origin + baseurl + path 的绝对 URL |
 | `sitemap.xml` | 首页、文章、页面、归档、标签页、分类页（由 `generateSitemap` 控制） |
 | `rss.xml` | 最近 20 篇文章的 RSS 2.0 feed（由 `generateRSS` 控制） |
+| `atom.xml` | 最近 20 篇文章的 Atom 1.0 feed（由 `generateAtom` 控制；未设置时跟随 `generateRSS`） |
 
 `buildData` 会把选项与路径发布到 `site.extra.seo`：
 
@@ -17,7 +18,9 @@
 site.extra.seo = {
   generateSitemap: true,
   generateRSS: true,
+  generateAtom: true,
   rssPath: "/rss.xml",
+  atomPath: "/atom.xml",
   sitemapPath: "/sitemap.xml",
   siteUrl: "https://example.com",   // 由 ngwg.yaml#url 决定
 }
@@ -28,6 +31,7 @@ site.extra.seo = {
 ```html
 {{#if @ size site.extra.seo }}{{{ @ seoMeta page site }}}{{/if }}
 {{#if site.extra.seo.generateRSS }}<link rel="alternate" type="application/rss+xml" href="{{ site.extra.seo.rssPath }}">{{/if }}
+{{#if site.extra.seo.generateAtom }}<link rel="alternate" type="application/atom+xml" href="{{ site.extra.seo.atomPath }}">{{/if }}
 ```
 
 ## 使用
@@ -41,6 +45,7 @@ plugin:
   seo:
     generateSitemap: true
     generateRSS: true
+    generateAtom: true   # 省略时跟随 generateRSS
 ```
 
 ## 许可证 / License

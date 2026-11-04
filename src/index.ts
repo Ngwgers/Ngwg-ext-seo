@@ -4,10 +4,12 @@
 //     helpers     : seoMeta(page, site)   → OpenGraph/Twitter/canonical meta block
 //                   (emits og:locale from the page's i18n context when present)
 //     buildData   : exposes the plugin options to themes via site.extra.seo
-//                   (generateSitemap / generateRSS / rssPath / sitemapPath / siteUrl)
-//     afterDeploy : writes public/sitemap.xml and public/rss.xml after the
-//                   primary deployer finished (Core invokes the optional hook;
-//                   rss.xml gets a <language> element from DeployEnv.language)
+//                   (generateSitemap / generateRSS / generateAtom / rssPath /
+//                   atomPath / sitemapPath / siteUrl)
+//     afterDeploy : writes public/sitemap.xml, public/rss.xml and public/atom.xml
+//                   after the primary deployer finished (Core invokes the
+//                   optional hook; both feeds get a language from
+//                   DeployEnv.language)
 //
 // Options (defaults true). Two equivalent channels:
 //   plugins:                    # new: object declaration + ngwg-option-v1
@@ -16,10 +18,14 @@
 //       option:
 //         generateSitemap: true
 //         generateRSS: true
+//         generateAtom: true
 //   plugin:                     # legacy: read straight from the site config
 //     seo:
 //       generateSitemap: true
 //       generateRSS: true
+//       generateAtom: true
+// generateAtom defaults to the generateRSS value: turning feeds off removes
+// both, while Atom can be enabled on its own with generateAtom: true.
 // The ngwg-option-v1 unit below declares the public option keys (other
 // opted-in plugins may collaborate on them via ctx.options.shared).
 //
@@ -74,7 +80,17 @@ interface SeoSite {
   title?: string;
   description?: string;
   baseurl?: string;
-  extra?: { seo?: { siteUrl?: string; generateSitemap?: boolean; generateRSS?: boolean; rssPath?: string; sitemapPath?: string } };
+  extra?: {
+    seo?: {
+      siteUrl?: string;
+      generateSitemap?: boolean;
+      generateRSS?: boolean;
+      generateAtom?: boolean;
+      rssPath?: string;
+      atomPath?: string;
+      sitemapPath?: string;
+    };
+  };
 }
 
 interface SeoPage {
@@ -184,23 +200,33 @@ export const helper = {
   buildData(ctx: any) {
     const opts = { ...(ctx?.config?.plugin?.seo ?? {}), ...(ctx?.options?.self ?? {}) };
     const flag = (v: any) => v !== false; // default on
+    const generateRSS = flag(opts.generateRSS);
     return {
       seo: {
         generateSitemap: flag(opts.generateSitemap),
-        generateRSS: flag(opts.generateRSS),
+        generateRSS,
+        // feeds travel together unless Atom is set explicitly
+        generateAtom: opts.generateAtom === undefined ? generateRSS : flag(opts.generateAtom),
         rssPath: "/rss.xml",
+        atomPath: "/atom.xml",
         sitemapPath: "/sitemap.xml",
         siteUrl: String(ctx?.config?.url ?? "").replace(/\/+$/, ""),
       },
     };
   },
 
-  /** after deploy: generate sitemap.xml and/or rss.xml into public/ */
+  /** after deploy: generate sitemap.xml and/or the RSS/Atom feeds into public/ */
   async afterDeploy(ctx: any, env: any) {
     const seo = env.site?.extra?.seo ?? {};
-    const opts = ctx?.config?.plugin?.seo ?? {};
+    // same merge order as buildData: legacy plugin.<name> settings first,
+    // then the ngwg-option-v1 self options (object-form declaration)
+    const opts = { ...(ctx?.config?.plugin?.seo ?? {}), ...(ctx?.options?.self ?? {}) };
     const wantSitemap = opts.generateSitemap !== false;
     const wantRss = opts.generateRSS !== false;
+    const wantAtom = opts.generateAtom === undefined ? wantRss : opts.generateAtom !== false;
+    // deployment language (lang_REGION) → feed language; env.language comes
+    // from Core, falling back to the theme default
+    const lang = normalizeLangTag(env.language ?? env.theme?.config?.default_language);
 
     if (wantSitemap) {
       const file = path.join(env.publicDir, "sitemap.xml");
@@ -212,10 +238,13 @@ export const helper = {
       const file = path.join(env.publicDir, "rss.xml");
       ctx.log.debug(`write ${file}`);
       await mkdir(env.publicDir, { recursive: true });
-      // deployment language (lang_REGION) → RSS <language> (zh-cn style);
-      // env.language comes from Core, falling back to the theme default
-      const lang = normalizeLangTag(env.language ?? env.theme?.config?.default_language);
       await writeFile(file, buildRss(env.site, lang || undefined));
+    }
+    if (wantAtom) {
+      const file = path.join(env.publicDir, "atom.xml");
+      ctx.log.debug(`write ${file}`);
+      await mkdir(env.publicDir, { recursive: true });
+      await writeFile(file, buildAtom(env.site, lang || undefined));
     }
   },
 };
@@ -293,13 +322,63 @@ ${items}
 `;
 }
 
+export function buildAtom(site: any, language?: string): string {
+  const posts = (site?.posts ?? []).slice(0, RSS_ITEMS);
+  const link = originOf(site) + joinUrl(site?.baseurl ?? "/", "/");
+  const self = originOf(site) + joinUrl(site?.baseurl ?? "/", site?.extra?.seo?.atomPath ?? "/atom.xml");
+  const langTag = normalizeLangTag(language);
+  const langAttr = langTag ? ` xml:lang="${langTag.replace(/_/g, "-")}"` : "";
+
+  // the feed's <updated> is the newest activity across the entries; a pinned
+  // old post may lead the list, so do not simply read posts[0]
+  const updatedAt = posts.reduce((max, post) => {
+    const t = parseDate(post.meta?.updated ?? post.meta?.date).getTime();
+    return Number.isFinite(t) && t > max ? t : max;
+  }, 0);
+  const updated = new Date(updatedAt).toISOString();
+
+  const entries = posts
+    .map((post: any) => {
+      const url = originOf(site) + joinUrl(site?.baseurl ?? "/", post.url);
+      const published = parseDate(post.meta?.date).toISOString();
+      const modified = parseDate(post.meta?.updated ?? post.meta?.date).toISOString();
+      const entryLang = normalizeLangTag(post.meta?.lang ?? post.meta?.language);
+      const entryLangAttr = entryLang ? ` xml:lang="${entryLang.replace(/_/g, "-")}"` : "";
+      const title = post.meta?.title ?? post.meta?.slug ?? "untitled";
+      return `  <entry${entryLangAttr}>
+    <title>${escapeXml(title)}</title>
+    <link href="${escapeXml(url)}" rel="alternate" type="text/html"/>
+    <id>${escapeXml(url)}</id>
+    <published>${published}</published>
+    <updated>${modified}</updated>
+    <summary type="text">${escapeXml(excerptOf(post))}</summary>
+    <content type="html">${escapeXml(String(post.html ?? ""))}</content>
+  </entry>`;
+    })
+    .join("\n");
+
+  return `<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"${langAttr}>
+  <title>${escapeXml(site?.title ?? "untitled site")}</title>
+  <subtitle>${escapeXml(site?.description ?? "")}</subtitle>
+  <link href="${escapeXml(link)}" rel="alternate" type="text/html"/>
+  <link href="${escapeXml(self)}" rel="self" type="application/atom+xml"/>
+  <id>${escapeXml(link)}</id>
+  <updated>${updated}</updated>
+  <generator uri="https://github.com/Ngwgers/Ngwg-core">Ngwg</generator>
+  <author><name>${escapeXml(site?.title ?? "")}</name></author>
+${entries}
+</feed>
+`;
+}
+
 // ngwg-option-v1: opts in to the option system; every option is public —
 // themes already read them via site.extra.seo, so cross-plugin collaboration
 // is safe; no secrets, nothing private.
 export const options = {
   name: "seo-options",
-  version: "1.0.0",
-  public: ["generateSitemap", "generateRSS", "rssPath", "sitemapPath", "siteUrl"],
+  version: "1.1.0",
+  public: ["generateSitemap", "generateRSS", "generateAtom", "rssPath", "atomPath", "sitemapPath", "siteUrl"],
   private: [],
   readShared: false,
 };
