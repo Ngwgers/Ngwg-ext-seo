@@ -322,7 +322,7 @@ export function buildRss(site: any, language?: string): string {
     <title>${escapeXml(site?.title ?? "untitled site")}</title>
     <link>${escapeXml(link)}</link>
     <description>${escapeXml(site?.description ?? "")}</description>
-${langLine}    <atom:link href="${escapeXml(originOf(site) + (site?.extra?.seo?.rssPath ?? "/rss.xml"))}" rel="self" type="application/rss+xml"/>
+${langLine}    <atom:link href="${escapeXml(absolute(site, site?.extra?.seo?.rssPath ?? "/rss.xml"))}" rel="self" type="application/rss+xml"/>
 ${items}
   </channel>
 </rss>
