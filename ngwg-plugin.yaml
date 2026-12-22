@@ -1,5 +1,7 @@
 name: seo
 version: 0.3.0
+engines:
+  ngwg: ">=0.3.0 <0.4.0"
 entry: src/index.ts
 description: "SEO extension: OpenGraph/Twitter/canonical meta helpers, sitemap.xml, rss.xml and atom.xml generation"
 protocols:
