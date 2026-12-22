@@ -191,6 +191,18 @@ function normalizeLangTag(raw: string | undefined | null): string {
   return /^[a-z0-9]+$/i.test(parts[1]) ? `${lang}_${parts[1].toUpperCase()}` : lang;
 }
 
+function outputFile(publicDir: string, configured: unknown, fallback: string): string {
+  const urlPath = typeof configured === "string" && configured.trim() ? configured.trim() : fallback;
+  const relativePath = urlPath.replace(/^[/\\]+/, "");
+  const root = path.resolve(publicDir);
+  const file = path.resolve(root, relativePath);
+  const relative = path.relative(root, file);
+  if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw new Error(`SEO output path "${urlPath}" must resolve to a file inside publicDir`);
+  }
+  return file;
+}
+
 export const helper = {
   name: "seo",
   version: "0.2.0",
@@ -214,10 +226,10 @@ export const helper = {
         generateRSS,
         // feeds travel together unless Atom is set explicitly
         generateAtom: opts.generateAtom === undefined ? generateRSS : flag(opts.generateAtom),
-        rssPath: "/rss.xml",
-        atomPath: "/atom.xml",
-        sitemapPath: "/sitemap.xml",
-        siteUrl: String(ctx?.config?.url ?? "").replace(/\/+$/, ""),
+        rssPath: typeof opts.rssPath === "string" && opts.rssPath.trim() ? opts.rssPath.trim() : "/rss.xml",
+        atomPath: typeof opts.atomPath === "string" && opts.atomPath.trim() ? opts.atomPath.trim() : "/atom.xml",
+        sitemapPath: typeof opts.sitemapPath === "string" && opts.sitemapPath.trim() ? opts.sitemapPath.trim() : "/sitemap.xml",
+        siteUrl: String(opts.siteUrl ?? ctx?.config?.url ?? "").replace(/\/+$/, ""),
       },
     };
   },
@@ -231,27 +243,27 @@ export const helper = {
     const wantSitemap = opts.generateSitemap !== false;
     const wantRss = opts.generateRSS !== false;
     const wantAtom = opts.generateAtom === undefined ? wantRss : opts.generateAtom !== false;
+    const sitemapFile = outputFile(env.publicDir, opts.sitemapPath, "/sitemap.xml");
+    const rssFile = outputFile(env.publicDir, opts.rssPath, "/rss.xml");
+    const atomFile = outputFile(env.publicDir, opts.atomPath, "/atom.xml");
     // deployment language (lang_REGION) → feed language; env.language comes
     // from Core, falling back to the theme default
     const lang = normalizeLangTag(env.language ?? env.theme?.config?.default_language);
 
     if (wantSitemap) {
-      const file = path.join(env.publicDir, "sitemap.xml");
-      ctx.log.debug(`write ${file}`);
-      await mkdir(env.publicDir, { recursive: true });
-      await writeFile(file, buildSitemap(env.site));
+      ctx.log.debug(`write ${sitemapFile}`);
+      await mkdir(path.dirname(sitemapFile), { recursive: true });
+      await writeFile(sitemapFile, buildSitemap(env.site));
     }
     if (wantRss) {
-      const file = path.join(env.publicDir, "rss.xml");
-      ctx.log.debug(`write ${file}`);
-      await mkdir(env.publicDir, { recursive: true });
-      await writeFile(file, buildRss(env.site, lang || undefined));
+      ctx.log.debug(`write ${rssFile}`);
+      await mkdir(path.dirname(rssFile), { recursive: true });
+      await writeFile(rssFile, buildRss(env.site, lang || undefined));
     }
     if (wantAtom) {
-      const file = path.join(env.publicDir, "atom.xml");
-      ctx.log.debug(`write ${file}`);
-      await mkdir(env.publicDir, { recursive: true });
-      await writeFile(file, buildAtom(env.site, lang || undefined));
+      ctx.log.debug(`write ${atomFile}`);
+      await mkdir(path.dirname(atomFile), { recursive: true });
+      await writeFile(atomFile, buildAtom(env.site, lang || undefined));
     }
   },
 };

@@ -52,9 +52,8 @@ site.extra.seo = {
 };
 ```
 
-当前三个产物文件名固定，siteUrl 来自站点顶层 url。虽然 option 单元的 public 列表
-中还有 rssPath、atomPath、sitemapPath、siteUrl，buildData/afterDeploy **并不使用这些
-选项覆盖输出路径或站点 origin**。不要把它们作为已实现的自定义配置项。
+`rssPath`、`atomPath` 和 `sitemapPath` 可指定站点 URL 与对应输出文件的相对路径，
+`siteUrl` 可覆盖站点顶层 `url` 中的 origin。输出路径必须留在 `public/` 内。
 
 ## 模板使用
 
