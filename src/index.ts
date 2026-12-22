@@ -67,7 +67,7 @@ function parseDate(v: any): Date {
 }
 
 function excerptOf(post: any, length = 160): string {
-  const src = String(post?.html ?? post?.body ?? post?.meta?.description ?? "");
+  const src = String(post?.meta?.description ?? post?.html ?? post?.body ?? "");
   return src
     .replace(/<[^>]+>/g, " ")
     .replace(/&[a-z]+;/gi, " ")
