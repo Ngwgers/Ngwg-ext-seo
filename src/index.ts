@@ -6,7 +6,7 @@
 //     buildData   : exposes the plugin options to themes via site.extra.seo
 //                   (generateSitemap / generateRSS / generateAtom / rssPath /
 //                   atomPath / sitemapPath / siteUrl)
-//     afterDeploy : writes public/sitemap.xml, public/rss.xml and public/atom.xml
+//     afterDeploy : writes sitemap/RSS/Atom files and frontmatter aliases
 //                   after the primary deployer finished (Core invokes the
 //                   optional hook; both feeds get a language from
 //                   DeployEnv.language)
@@ -34,6 +34,7 @@
 // {{#if @ size site.extra.seo }} so the theme still works without the plugin).
 
 import { mkdir, writeFile } from "node:fs/promises";
+import { collectRedirects, validateOutputs } from "./redirects.ts";
 import * as path from "node:path";
 
 // --- small self-contained utilities (plugins stay dependency-free) ----------
@@ -236,7 +237,6 @@ export const helper = {
 
   /** after deploy: generate sitemap.xml and/or the RSS/Atom feeds into public/ */
   async afterDeploy(ctx: any, env: any) {
-    const seo = env.site?.extra?.seo ?? {};
     // same merge order as buildData: legacy plugin.<name> settings first,
     // then the ngwg-option-v1 self options (object-form declaration)
     const opts = { ...(ctx?.config?.plugin?.seo ?? {}), ...(ctx?.options?.self ?? {}) };
@@ -250,20 +250,17 @@ export const helper = {
     // from Core, falling back to the theme default
     const lang = normalizeLangTag(env.language ?? env.theme?.config?.default_language);
 
-    if (wantSitemap) {
-      ctx.log.debug(`write ${sitemapFile}`);
-      await mkdir(path.dirname(sitemapFile), { recursive: true });
-      await writeFile(sitemapFile, buildSitemap(env.site));
-    }
-    if (wantRss) {
-      ctx.log.debug(`write ${rssFile}`);
-      await mkdir(path.dirname(rssFile), { recursive: true });
-      await writeFile(rssFile, buildRss(env.site, lang || undefined));
-    }
-    if (wantAtom) {
-      ctx.log.debug(`write ${atomFile}`);
-      await mkdir(path.dirname(atomFile), { recursive: true });
-      await writeFile(atomFile, buildAtom(env.site, lang || undefined));
+    const outputs = [
+      ...(wantSitemap ? [{ file: sitemapFile, content: buildSitemap(env.site) }] : []),
+      ...(wantRss ? [{ file: rssFile, content: buildRss(env.site, lang || undefined) }] : []),
+      ...(wantAtom ? [{ file: atomFile, content: buildAtom(env.site, lang || undefined) }] : []),
+      ...collectRedirects(env.publicDir, env.site),
+    ];
+    await validateOutputs(env.publicDir, outputs);
+    for (const { file, content } of outputs) {
+      ctx.log.debug(`write ${file}`);
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, content, { flag: "wx" });
     }
   },
 };
