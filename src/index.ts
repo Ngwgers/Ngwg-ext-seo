@@ -90,6 +90,7 @@ interface SeoSite {
       rssPath?: string;
       atomPath?: string;
       sitemapPath?: string;
+      index_hidden?: boolean;
     };
   };
 }
@@ -230,6 +231,7 @@ export const helper = {
         rssPath: typeof opts.rssPath === "string" && opts.rssPath.trim() ? opts.rssPath.trim() : "/rss.xml",
         atomPath: typeof opts.atomPath === "string" && opts.atomPath.trim() ? opts.atomPath.trim() : "/atom.xml",
         sitemapPath: typeof opts.sitemapPath === "string" && opts.sitemapPath.trim() ? opts.sitemapPath.trim() : "/sitemap.xml",
+        index_hidden: opts.index_hidden === true,
         siteUrl: String(opts.siteUrl ?? ctx?.config?.url ?? "").replace(/\/+$/, ""),
       },
     };
@@ -251,7 +253,7 @@ export const helper = {
     const lang = normalizeLangTag(env.language ?? env.theme?.config?.default_language);
 
     const outputs = [
-      ...(wantSitemap ? [{ file: sitemapFile, content: buildSitemap(env.site) }] : []),
+      ...(wantSitemap ? [{ file: sitemapFile, content: buildSitemap(env.site, opts.index_hidden === true) }] : []),
       ...(wantRss ? [{ file: rssFile, content: buildRss(env.site, lang || undefined) }] : []),
       ...(wantAtom ? [{ file: atomFile, content: buildAtom(env.site, lang || undefined) }] : []),
       ...collectRedirects(env.publicDir, env.site),
@@ -274,11 +276,14 @@ interface UrlEntry {
 
 export function collectUrls(site: SeoSite & { posts?: any[]; pages?: any[]; tags?: Record<string, any[]>; categories?: Record<string, any[]> }): UrlEntry[] {
   const base = site?.baseurl ?? "/";
+  const indexHidden = site?.extra?.seo?.index_hidden === true;
   const entries: UrlEntry[] = [{ loc: joinUrl(base, "/") }];
   for (const post of site.posts ?? []) {
+    if (post?.meta?.hidden && !indexHidden) continue;
     entries.push({ loc: joinUrl(base, post.url), lastmod: postDate(post) });
   }
   for (const page of site.pages ?? []) {
+    if (page?.meta?.hidden && !indexHidden) continue;
     entries.push({ loc: joinUrl(base, page.url) });
   }
   entries.push({ loc: joinUrl(base, "/archives/") });
@@ -296,8 +301,12 @@ function postDate(post: any): string | undefined {
   return parseDate(post.meta.date).toISOString().slice(0, 10);
 }
 
-export function buildSitemap(site: any): string {
-  const urls = collectUrls(site)
+export function buildSitemap(site: any, indexHidden = false): string {
+  const urls = collectUrls({
+    ...site,
+    posts: [...(site?.posts ?? []), ...(indexHidden ? site?.hiddenPosts ?? [] : [])],
+    extra: { ...site?.extra, seo: { ...site?.extra?.seo, index_hidden: indexHidden } },
+  })
     .map((e) => {
       const abs = originOf(site) + e.loc;
       const mod = e.lastmod ? `\n    <lastmod>${e.lastmod}</lastmod>` : "";
@@ -394,7 +403,7 @@ ${entries}
 export const options = {
   name: "seo-options",
   version: "1.1.0",
-  public: ["generateSitemap", "generateRSS", "generateAtom", "rssPath", "atomPath", "sitemapPath", "siteUrl"],
+  public: ["generateSitemap", "generateRSS", "generateAtom", "rssPath", "atomPath", "sitemapPath", "siteUrl", "index_hidden"],
   private: [],
   readShared: false,
 };
