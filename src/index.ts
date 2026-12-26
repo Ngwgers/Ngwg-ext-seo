@@ -112,6 +112,61 @@ function absolute(site: SeoSite, p: string): string {
   return origin + joinUrl(site?.baseurl ?? "/", p);
 }
 
+function htmlWithBaseurl(html: string, baseurl: string | undefined): string {
+  const base = `/${String(baseurl ?? "/").replace(/^\/+|\/+$/g, "")}`.replace(/^\/$/, "");
+  if (!base) return html;
+  const rewrite = (url: string) => {
+    if (!url.startsWith("/") || url.startsWith("//")) return url;
+    const pathname = url.split(/[?#]/, 1)[0];
+    return pathname === base || pathname.startsWith(`${base}/`) ? url : `${base}${url}`;
+  };
+  const srcset = (value: string) => value.replace(/(^|,)\s*([^\s,]+)(\s+[^,]*)?/g,
+    (_match, prefix: string, url: string, suffix = "") => `${prefix}${prefix ? " " : ""}${rewrite(url)}${suffix}`);
+  let output = "";
+  let cursor = 0;
+  while (cursor < html.length) {
+    const open = html.indexOf("<", cursor);
+    if (open < 0) return output + html.slice(cursor);
+    output += html.slice(cursor, open);
+    if (html.startsWith("<!--", open)) {
+      const end = html.indexOf("-->", open + 4);
+      if (end < 0) return output + html.slice(open);
+      output += html.slice(open, end + 3);
+      cursor = end + 3;
+      continue;
+    }
+    if (!/^<[A-Za-z][\w:-]*\b/.test(html.slice(open))) {
+      output += "<";
+      cursor = open + 1;
+      continue;
+    }
+    let end = open + 1;
+    let quote = "";
+    for (; end < html.length; end++) {
+      const char = html[end];
+      if (quote) {
+        if (char === quote) quote = "";
+      } else if (char === "\"" || char === "'") {
+        quote = char;
+      } else if (char === ">") {
+        break;
+      }
+    }
+    if (end >= html.length) return output + html.slice(open);
+    output += html.slice(open, end + 1).replace(
+      /(\s)(href|src|poster|srcset)(\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi,
+      (_match, space: string, name: string, equals: string, double?: string, single?: string, bare?: string) => {
+        const value = double ?? single ?? bare ?? "";
+        const updated = name.toLowerCase() === "srcset" ? srcset(value) : rewrite(value);
+        const quoteChar = double !== undefined ? '"' : single !== undefined ? "'" : "";
+        return `${space}${name}${equals}${quoteChar}${updated}${quoteChar}`;
+      },
+    );
+    cursor = end + 1;
+  }
+  return output;
+}
+
 function pageTitle(page: SeoPage, site: SeoSite): string {
   return (
     page?.meta?.title ??
@@ -383,7 +438,7 @@ export function buildAtom(site: any, language?: string): string {
     <published>${published}</published>
     <updated>${modified}</updated>
     <summary type="text">${escapeXml(excerptOf(post))}</summary>
-    <content type="html">${escapeXml(String(post.html ?? ""))}</content>
+    <content type="html">${escapeXml(htmlWithBaseurl(String(post.html ?? ""), site?.baseurl))}</content>
   </entry>`;
     })
     .join("\n");
