@@ -168,7 +168,7 @@ export function seoMeta(this: any, page: SeoPage, site: SeoSite): string {
     tags.push(`<link rel="canonical" href="${escapeHtml(url)}">`);
     tags.push(`<meta property="og:url" content="${escapeHtml(url)}">`);
   }
-  if (image) tags.push(`<meta property="og:image" content="${escapeHtml(String(image))}">`);
+  if (image) tags.push(`<meta property="og:image" content="${escapeHtml(absoluteImage(site, String(image)))}">`);
   if (isPost && page?.meta?.date) {
     tags.push(`<meta property="article:published_time" content="${parseDate(page.meta.date).toISOString()}">`);
   }
@@ -177,6 +177,12 @@ export function seoMeta(this: any, page: SeoPage, site: SeoSite): string {
 
 function originOf(site: SeoSite): string {
   return String(site?.extra?.seo?.siteUrl ?? "").replace(/\/+$/, "");
+}
+
+/** Resolve site-local image paths for social crawlers while preserving remote URLs. */
+function absoluteImage(site: SeoSite, image: string): string {
+  if (/^(?:[a-z][a-z\d+.-]*:)?\/\//i.test(image) || /^[a-z][a-z\d+.-]*:/i.test(image)) return image;
+  return absolute(site, image);
 }
 
 // --- plugin -----------------------------------------------------------------
